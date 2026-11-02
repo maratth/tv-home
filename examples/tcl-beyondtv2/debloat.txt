@@ -1,0 +1,28 @@
+# TCL BeyondTV2 (Android TV 9, stock Google tvlauncher), 2 GB RAM
+# Apply: tools/disable.sh examples/tcl-beyondtv2/debloat.txt
+# Undo:  STOCK_LAUNCHER=com.google.android.tvlauncher/.MainActivity tools/restore.sh <same file>
+# Everything is DISABLED for user 0, never uninstalled.
+# Found already disabled on this TV: com.tcl.esticker, com.tcl.bootadservice, com.tcl.messagebox,
+# com.tcl.partnercustomizer, com.tcl.notereminder, com.tcl.gallery, com.tcl.common.terminalmanagerplus,
+# com.google.android.videos, com.google.android.feedback, com.google.android.play.games,
+# com.linecorp.linetv, com.graymatrix.did, com.eros.now, au.com.stan.and and all uk.co.freeview.*
+
+# Ads, recommendations and telemetry
+com.google.android.tvrecommendations             # sponsored / recommended rows on the home screen
+com.google.android.leanbacklauncher.recommendations
+com.tcl.bi                                       # TCL usage analytics
+com.tcl.usercenter                               # TCL account, always running
+com.tcl.tvweishi                                 # "TV Guard" cleaner
+com.tcl.appmarket2                               # TCL app store
+com.tcl.showmode                                 # in-store demo mode
+android.autoinstalls.config.tcl.device           # silently installs promoted apps
+
+# Preinstalled apps useless in France
+com.google.android.music                         # Google Play Music, shut down
+
+# Apps this household doesn't use
+com.tcl.smartalexa                               # Alexa
+tv.wuaki.apptv                                   # Rakuten TV
+com.tiktok.tv
+fr.salto.app                                     # Salto, service shut down in 2023
+com.disney.disneyplus
