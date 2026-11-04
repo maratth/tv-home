@@ -3,6 +3,7 @@ package com.mihir.tvhome;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -28,6 +29,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -41,6 +44,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -93,16 +97,17 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable rotateWallpaper = this::nextWallpaper;
     static final long WALLPAPER_INTERVAL_MS = 10 * 60 * 1000;
-    private TextView greeting, clock, ampm, date, title, wifiPill, appsLabel;
+    private TextView greeting, clock, ampm, date, title, wifiPill, memoryPill, appsLabel;
     private int glowColor = 0xFF3A3A3A;
     private ValueAnimator glowAnim;
     private int lastFocusedId = View.NO_ID;
     private boolean firstShow = true;
     private int packageSeq;
     private PopupWindow inputsPopup;
+    private final Set<String> shownPkgs = new HashSet<>();
 
     private final BroadcastReceiver tick = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { updateClock(); updateWifi(); }
+        @Override public void onReceive(Context c, Intent i) { updateClock(); updateWifi(); updateMemory(); }
     };
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { buildApps(); }
@@ -143,6 +148,7 @@ public class MainActivity extends Activity {
         registerReceiver(tick, tf);
         updateClock();
         updateWifi();
+        updateMemory();
         View last = lastFocusedId == View.NO_ID ? null : findViewById(lastFocusedId);
         if (last == null && !dockCards.isEmpty()) last = dockCards.get(0);
         if (last != null) last.requestFocus();
@@ -305,9 +311,11 @@ public class MainActivity extends Activity {
         inputs.setOnClickListener(v -> showInputs(v));
         wifiPill = pill(getString(R.string.wifi), "◉");
         wifiPill.setOnClickListener(v -> launch(new Intent(Settings.ACTION_WIFI_SETTINGS)));
+        memoryPill = pill("", "◔");
+        memoryPill.setOnClickListener(v -> cleanMemory());
         TextView settings = pill(getString(R.string.settings), "⚙");
         settings.setOnClickListener(v -> launch(new Intent(Settings.ACTION_SETTINGS)));
-        for (TextView p : new TextView[]{inputs, wifiPill, settings}) {
+        for (TextView p : new TextView[]{inputs, memoryPill, wifiPill, settings}) {
             right.addView(p, llp(-2, dp(30), dp(10), 0, 0, 0));
             pills.add(p);
         }
@@ -360,6 +368,8 @@ public class MainActivity extends Activity {
             byPkg.put(a.pkg, a);
         }
 
+        shownPkgs.clear();
+        shownPkgs.addAll(byPkg.keySet());
         List<App> dock = new ArrayList<>();
         for (String p : dockApps) if (byPkg.containsKey(p)) dock.add(byPkg.remove(p));
         List<App> rest = new ArrayList<>(byPkg.values());
@@ -636,6 +646,43 @@ public class MainActivity extends Activity {
         android.net.NetworkCapabilities nc = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
         if (nc != null && nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) name = getString(R.string.ethernet);
         wifiPill.setText("◉  " + name);
+    }
+
+    // ---------------------------------------------------------------- memory
+
+    private ActivityManager.MemoryInfo memoryInfo() {
+        ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+        ((ActivityManager) getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
+        return mi;
+    }
+
+    private void updateMemory() {
+        ActivityManager.MemoryInfo mi = memoryInfo();
+        int used = (int) Math.round(100.0 * (mi.totalMem - mi.availMem) / mi.totalMem);
+        String pct = used + " %";
+        // Only the number is coloured, so it stays readable on both the dark and the focused white pill.
+        SpannableString s = new SpannableString("◔  " + pct);
+        int color = used >= 88 ? 0xFFFF4D4D : used >= 75 ? 0xFFFFA23A : 0;
+        if (color != 0) s.setSpan(new ForegroundColorSpan(color), s.length() - pct.length(), s.length(), 0);
+        memoryPill.setText(s);
+    }
+
+    // Closes the apps on the home screen that sit in the background. System services are left alone
+    // (killing them only makes them restart), and a normal app can't touch the one on screen or apps
+    // the TV pins in memory (Netflix on TCL sets).
+    private void cleanMemory() {
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        long before = memoryInfo().availMem;
+        List<String> pkgs = new ArrayList<>(shownPkgs);
+        new Thread(() -> {
+            for (String pkg : pkgs) am.killBackgroundProcesses(pkg);
+            // Give the kernel a moment to hand the pages back before measuring.
+            handler.postDelayed(() -> {
+                long freed = Math.max(0, memoryInfo().availMem - before) / (1024 * 1024);
+                Toast.makeText(this, getString(R.string.memory_freed, freed), Toast.LENGTH_SHORT).show();
+                updateMemory();
+            }, 1500);
+        }).start();
     }
 
     // ---------------------------------------------------------------- glow
