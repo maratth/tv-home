@@ -26,3 +26,4 @@ tv.wuaki.apptv                                   # Rakuten TV
 com.tiktok.tv
 fr.salto.app                                     # Salto, service shut down in 2023
 com.disney.disneyplus
+com.google.android.backdrop                      # Google screensaver (ambient photos)

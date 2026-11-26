@@ -92,12 +92,14 @@ public class MainActivity extends Activity {
     private ImageView wallBack, wallFront;
     private View gridShade;
     private String[] wallpapers = new String[0];
+    private java.io.File wallDir; // the user's own photos, or null for the built-in ones
     private int wallIndex = -1;
     private long wallChangedAt;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable rotateWallpaper = this::nextWallpaper;
     static final long WALLPAPER_INTERVAL_MS = 10 * 60 * 1000;
-    private TextView greeting, clock, ampm, date, title, wifiPill, memoryPill, appsLabel;
+    private TextView greeting, clock, ampm, date, title, wifiPill, memoryPill, voicePill, appsLabel;
+    private Boolean hotwordOn; // null until the assistant says
     private int glowColor = 0xFF3A3A3A;
     private ValueAnimator glowAnim;
     private int lastFocusedId = View.NO_ID;
@@ -149,14 +151,18 @@ public class MainActivity extends Activity {
         updateClock();
         updateWifi();
         updateMemory();
-        View last = lastFocusedId == View.NO_ID ? null : findViewById(lastFocusedId);
+        readHotword();
+        View last =lastFocusedId == View.NO_ID ? null : findViewById(lastFocusedId);
         if (last == null && !dockCards.isEmpty()) last = dockCards.get(0);
         if (last != null) last.requestFocus();
         // Catch installs/removals that happened while another app was in front.
         if (getPackageManager().getChangedPackages(packageSeq) != null) buildApps();
         if (firstShow) { firstShow = false; playEntrance(); }
-        // New photo on return if the current one has been up for the full interval.
-        if (wallIndex < 0 || SystemClock.elapsedRealtime() - wallChangedAt >= WALLPAPER_INTERVAL_MS) nextWallpaper();
+        // New photo on return if the current one has been up for the full interval, or right away
+        // when photos were added to or removed from the wallpaper folder meanwhile.
+        String[] shownWallpapers = wallpapers;
+        loadWallpaperList();
+        if (!Arrays.equals(shownWallpapers, wallpapers) || wallIndex < 0 || SystemClock.elapsedRealtime() - wallChangedAt >= WALLPAPER_INTERVAL_MS) nextWallpaper();
         else scheduleWallpaper(WALLPAPER_INTERVAL_MS - (SystemClock.elapsedRealtime() - wallChangedAt));
     }
 
@@ -209,9 +215,7 @@ public class MainActivity extends Activity {
         gridShade.setBackgroundColor(0xB3000000);
         gridShade.setAlpha(0f);
         root.addView(gridShade, new FrameLayout.LayoutParams(-1, -1));
-        try {
-            wallpapers = getAssets().list("wallpapers");
-        } catch (java.io.IOException ignored) { }
+        loadWallpaperList();
 
         glow = new View(this);
         root.addView(glow, new FrameLayout.LayoutParams(-1, -1));
@@ -313,9 +317,12 @@ public class MainActivity extends Activity {
         wifiPill.setOnClickListener(v -> launch(new Intent(Settings.ACTION_WIFI_SETTINGS)));
         memoryPill = pill("", "◔");
         memoryPill.setOnClickListener(v -> cleanMemory());
+        voicePill = pill("", "");
+        voicePill.setOnClickListener(v -> openHotwordSettings());
+        showHotword();
         TextView settings = pill(getString(R.string.settings), "⚙");
         settings.setOnClickListener(v -> launch(new Intent(Settings.ACTION_SETTINGS)));
-        for (TextView p : new TextView[]{inputs, memoryPill, wifiPill, settings}) {
+        for (TextView p : new TextView[]{inputs, voicePill, memoryPill, wifiPill, settings}) {
             right.addView(p, llp(-2, dp(30), dp(10), 0, 0, 0));
             pills.add(p);
         }
@@ -685,6 +692,61 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    // ---------------------------------------------------------------- "Ok Google"
+
+    // Hands-free "Ok Google" keeps the assistant listening all the time, which costs memory and CPU
+    // that playback sometimes runs short of. Only the system Settings may switch it silently, so the
+    // pill opens Google's assistant settings, where the "Ok Google" switch lives.
+    private static final String KATNISS = "com.google.android.katniss";
+    private static final android.net.Uri HOTWORD_STATE =
+            android.net.Uri.parse("content://com.google.android.katniss.search.searchapi.VoiceInteractionProvider");
+
+    private void openHotwordSettings() {
+        Intent i = new Intent("com.google.assistant.GOOGLE_SETTINGS").setPackage(KATNISS);
+        if (i.resolveActivity(getPackageManager()) == null) i = new Intent(Settings.ACTION_SETTINGS);
+        launch(i);
+    }
+
+    // Asks the assistant whether it is listening (read-only, normal permission). Its answer format
+    // is undocumented: the columns are logged, and the pill stays neutral until a known one shows up.
+    private void readHotword() {
+        new Thread(() -> {
+            Boolean state = null;
+            try (android.database.Cursor c = getContentResolver().query(HOTWORD_STATE, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    StringBuilder row = new StringBuilder();
+                    for (int k = 0; k < c.getColumnCount(); k++) {
+                        row.append(c.getColumnName(k)).append('=').append(c.getString(k)).append(' ');
+                    }
+                    android.util.Log.i("tvhome", "hotword state: " + row);
+                    int col = c.getColumnIndex("is_hotword_enabled");
+                    if (col < 0) col = c.getColumnIndex("is_listening_for_hotword");
+                    if (col >= 0) state = c.getInt(col) != 0;
+                } else {
+                    android.util.Log.i("tvhome", "hotword state: no row");
+                }
+            } catch (Exception e) {
+                android.util.Log.i("tvhome", "hotword state: " + e);
+            }
+            Boolean result = state;
+            handler.post(() -> {
+                hotwordOn = result;
+                showHotword();
+            });
+        }).start();
+    }
+
+    private void showHotword() {
+        String label = getString(R.string.ok_google);
+        if (hotwordOn == null) { voicePill.setText("◐  " + label); return; }
+        SpannableString s = new SpannableString((hotwordOn ? "●  " : "○  ") + label);
+        if (!hotwordOn) {
+            s.setSpan(new android.text.style.StrikethroughSpan(), s.length() - label.length(), s.length(), 0);
+            s.setSpan(new ForegroundColorSpan(0xFF8A8A8A), 0, s.length(), 0);
+        }
+        voicePill.setText(s);
+    }
+
     // ---------------------------------------------------------------- glow
 
     private void setGlow(int color) {
@@ -727,18 +789,61 @@ public class MainActivity extends Activity {
         wallIndex = (wallIndex + 1) % wallpapers.length;
         getPreferences(MODE_PRIVATE).edit().putInt("wallpaper", wallIndex).apply();
         wallChangedAt = SystemClock.elapsedRealtime();
-        String name = "wallpapers/" + wallpapers[wallIndex];
+        String name = wallpapers[wallIndex];
         new Thread(() -> {
             Bitmap bm = null;
-            try (java.io.InputStream in = getAssets().open(name)) {
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inPreferredConfig = Bitmap.Config.RGB_565;
-                bm = BitmapFactory.decodeStream(in, null, o);
+            try {
+                bm = decodeWallpaper(name);
             } catch (java.io.IOException ignored) { }
             Bitmap result = bm;
             runOnUiThread(() -> showWallpaper(result));
         }).start();
         scheduleWallpaper(WALLPAPER_INTERVAL_MS);
+    }
+
+    // Photos in the app's folder on the TV (tools/push-wallpapers.sh puts them there) replace the
+    // built-in ones; an empty or missing folder brings the built-in ones back.
+    private void loadWallpaperList() {
+        java.io.File dir = getExternalFilesDir("wallpapers");
+        String[] own = dir == null ? null
+                : dir.list((d, n) -> n.toLowerCase(Locale.ROOT).matches(".+\\.(jpe?g|png|webp)"));
+        if (own != null && own.length > 0) {
+            Arrays.sort(own);
+            wallDir = dir;
+            wallpapers = own;
+            return;
+        }
+        wallDir = null;
+        try {
+            wallpapers = getAssets().list("wallpapers");
+        } catch (java.io.IOException ignored) { }
+    }
+
+    private java.io.InputStream openWallpaper(String name) throws java.io.IOException {
+        return wallDir != null ? new java.io.FileInputStream(new java.io.File(wallDir, name))
+                : getAssets().open("wallpapers/" + name);
+    }
+
+    // Phone photos can be 4000 px wide, about 24 MB each once decoded: shrink them to just cover the
+    // screen so two of them (old and new, during the crossfade) stay cheap on a 2 GB TV.
+    private Bitmap decodeWallpaper(String name) throws java.io.IOException {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (java.io.InputStream in = openWallpaper(name)) { BitmapFactory.decodeStream(in, null, o); }
+        int sw = getResources().getDisplayMetrics().widthPixels, sh = getResources().getDisplayMetrics().heightPixels;
+        int sample = 1;
+        while (o.outWidth / (sample * 2) >= sw && o.outHeight / (sample * 2) >= sh) sample *= 2;
+        o = new BitmapFactory.Options();
+        o.inSampleSize = sample;
+        o.inPreferredConfig = Bitmap.Config.RGB_565;
+        Bitmap bm;
+        try (java.io.InputStream in = openWallpaper(name)) { bm = BitmapFactory.decodeStream(in, null, o); }
+        if (bm == null) return null;
+        float scale = Math.max((float) sw / bm.getWidth(), (float) sh / bm.getHeight());
+        if (scale >= 0.8f) return bm;
+        Bitmap fit = Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * scale), Math.round(bm.getHeight() * scale), true);
+        if (fit != bm) bm.recycle();
+        return fit;
     }
 
     private void showWallpaper(Bitmap bm) {

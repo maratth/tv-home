@@ -10,3 +10,6 @@ shots/
 launcher/build/
 .DS_Store
 __pycache__/
+
+# Your own wallpaper photos (tools/push-wallpapers.sh pictures)
+pictures/

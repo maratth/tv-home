@@ -55,6 +55,7 @@ Undo everything with `tools/restore.sh <the same list>`.
 | [tools/find-tv.sh](tools/find-tv.sh) | Finds Android TVs on your Wi-Fi |
 | [tools/type.sh](tools/type.sh) | Type into the TV's on-screen keyboard from your laptop (`tools/type.sh` alone prompts hidden, for passwords) |
 | [tools/disable.sh](tools/disable.sh), [tools/restore.sh](tools/restore.sh) | Apply / undo a debloat list |
+| [tools/push-wallpapers.sh](tools/push-wallpapers.sh) | Send your own photos to the home screen |
 | [examples/](examples/) | Debloat lists per TV model |
 
 ## The launcher
@@ -63,8 +64,10 @@ Undo everything with `tools/restore.sh <the same list>`.
   dropdown; the remote's Menu key opens it too), **Wi-Fi** (shows the network name) and **Settings**.
 - A dock of your favourite apps. The focused app's name appears above it over a glow coloured from
   its banner. Press Down for every other app in a grid.
-- 12 nature photos crossfade every 10 minutes, with a scrim so text stays readable. Swap them in
-  `launcher/assets/wallpapers/` (1920×1080 JPEGs, credits in `launcher/WALLPAPER-CREDITS.md`).
+- 12 nature photos crossfade every 10 minutes, with a scrim so text stays readable. Use your own
+  without rebuilding: `tools/push-wallpapers.sh <folder>` (JPEG/PNG/WebP, 1920×1080 landscape is
+  ideal, bigger photos are shrunk on the TV); `--reset` brings the built-in ones back. The built-in
+  ones live in `launcher/assets/wallpapers/` (credits in `launcher/WALLPAPER-CREDITS.md`).
 - Deterministic D-pad focus, remembers the last tile, picks up newly installed apps on return.
 
 Change the dock: edit `config.xml`, then run `launcher/build-and-install.sh`.
